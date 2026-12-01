@@ -1,4 +1,4 @@
-"""Build one Kaggle notebook per cross-domain backbone and training seed."""
+"""Build one Kaggle notebook per cross-domain backbone."""
 
 from base64 import b64encode
 from io import BytesIO
@@ -79,23 +79,25 @@ def download_input(relative_path, url, expected_sha256):
 for entry in DATA_SOURCES:
     download_input(*entry)
 
-# Keep the full seed manifest so the saved outputs can be combined across notebooks.
 subprocess.run([sys.executable, "-u", "prepare_cross_domain.py", "--output", str(prepared)],
                cwd=source, check=True)
 '''
 
 RUN_EXPERIMENT = '''
 subprocess.run([sys.executable, "-u", "model/cross_domain.py", "--data", str(prepared),
-                "--output", str(OUTPUT), "--device", "cuda", "--backbones", BACKBONE, "--seeds", str(SEED),
+                "--output", str(OUTPUT), "--device", "cuda", "--backbones", BACKBONE,
+                "--seeds", *map(str, SEEDS),
                 "--epochs", str(EPOCHS), "--batch-size", str(BATCH_SIZE),
                 "--eval-batch-size", str(EVAL_BATCH_SIZE)], cwd=source, check=True)
 
-run_dir = OUTPUT / BACKBONE / f"seed_{SEED}"
-if not (run_dir / "best_dev.pt").is_file() or not (run_dir / "demo_m5.json").is_file():
-    raise RuntimeError("Thiếu checkpoint hoặc dữ liệu demo.")
-print("Checkpoint", run_dir / "best_dev.pt")
-print("Kết quả 9 cấu hình", OUTPUT / "results.csv")
-print("Demo m=5", run_dir / "demo_m5.json")
+for seed in SEEDS:
+    run_dir = OUTPUT / BACKBONE / f"seed_{seed}"
+    for name in ("best_dev.pt", "test_results.json", "demo_m5.json"):
+        if not (run_dir / name).is_file():
+            raise FileNotFoundError(run_dir / name)
+    print(f"Seed {seed}:", run_dir)
+print("Kết quả theo seed", OUTPUT / "results.csv")
+print("Trung bình và độ lệch chuẩn qua các seed", OUTPUT / "summary.csv")
 workspace.cleanup()
 '''
 
@@ -116,18 +118,19 @@ def cell(cell_id, cell_type, source):
     return result
 
 
-def build_notebook(backbone, seed, archive):
-    title = f'RE-Matching Cross-Domain {BACKBONES[backbone]} Seed {seed}'
+def build_notebook(backbone, archive):
+    title = f'RE-Matching Cross-Domain {BACKBONES[backbone]}'
     intro = f'''
     # {title}
 
-    Chạy một lượt train FewRel với 75 quan hệ và chọn checkpoint theo F1 trên 5 quan hệ dev.
-    Sau đó đánh giá cùng checkpoint trên NYT `m=2,5,10,15,25` và PubMed `m=2,5,8,10`.
+    Chạy 5 seed (42–46). Với mỗi seed, train trên 75 quan hệ FewRel và chọn checkpoint theo F1
+    trên 5 quan hệ dev. Dùng checkpoint đó để chấm NYT `m=2,5,10,15,25` và PubMed `m=2,5,8,10`.
 
     Sau khi import, kiểm tra **Internet** và **GPU** cho phiên chạy rồi chọn **Save Version → Save & Run All**.
     Notebook tự tải dữ liệu công khai đã ghim phiên bản.
 
-    Kết quả lưu trong `/kaggle/working/cross_domain`, gồm CSV, `best_dev.pt` và `demo_m5.json` của seed này.
+    Kết quả nằm trong `/kaggle/working/cross_domain`. Mỗi seed có checkpoint và log riêng.
+    `results.csv` lưu điểm từng seed, còn `summary.csv` lưu trung bình và độ lệch chuẩn qua các seed.
     '''
     config = f'''
     from base64 import b64decode
@@ -143,7 +146,7 @@ def build_notebook(backbone, seed, archive):
     from zipfile import ZipFile
 
     BACKBONE = {backbone!r}
-    SEED = {seed}
+    SEEDS = {SEEDS!r}
     EPOCHS = 5
     BATCH_SIZE = 128
     EVAL_BATCH_SIZE = 32
@@ -170,11 +173,10 @@ def main():
     archive = source_archive()
     notebooks = []
     for backbone in BACKBONES:
-        for seed in SEEDS:
-            path = NOTEBOOKS / f'cross_domain_{backbone}_seed_{seed}.ipynb'
-            path.write_text(json.dumps(build_notebook(backbone, seed, archive), ensure_ascii=False, indent=1) + '\n',
-                            encoding='utf-8')
-            notebooks.append(path)
+        path = NOTEBOOKS / f'cross_domain_{backbone}.ipynb'
+        path.write_text(json.dumps(build_notebook(backbone, archive), ensure_ascii=False, indent=1) + '\n',
+                        encoding='utf-8')
+        notebooks.append(path)
 
     output = ROOT / 'outputs/kaggle_cross_domain_notebooks.zip'
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -85,11 +85,12 @@ use `python model/train.py --cross-domain Datasets/cross_domain --seed 42 --devi
 standard deviation across seeds), and each run's `best_dev.pt`, `training.json`,
 `test_results.json`, `train.log` and `demo_m5.json` for both target domains. A retry
 with the same configuration reuses completed checkpoints. The
-[split Kaggle notebooks](notebooks/kaggle_cross_domain_runs/) each run one
-backbone and one seed, then evaluate all nine test configurations. Import the
-individual `.ipynb`, check GPU and Internet in Kaggle and choose **Save Version
-→ Save & Run All**. Each notebook downloads the pinned public data and includes
-the source code and relation descriptions. Regenerate all 15 files with
+[Kaggle notebooks](notebooks/kaggle_cross_domain_runs/) run all five seeds for
+one backbone per notebook. For each seed, they evaluate all nine test
+configurations using its best-dev checkpoint. Import the notebook for your
+backbone, check GPU and Internet in Kaggle and choose **Save Version → Save & Run All**.
+Each notebook downloads the pinned public data and includes the source code and
+relation descriptions. Regenerate the three notebooks and their ZIP bundle with
 `python notebooks/build_kaggle_cross_domain.py`. The
 [combined notebook](notebooks/kaggle_cross_domain.ipynb) is also available for
 running multiple jobs in a single session with the attached source bundle.
