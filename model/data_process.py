@@ -144,16 +144,21 @@ def create_mini_batch(samples):
     relation_head_emb = torch.from_numpy(np.stack(relation_head_emb).astype(np.float32))
     relation_tail_emb = torch.from_numpy(np.stack(relation_tail_emb).astype(np.float32))
 
-    return tokens_tensors, marked_e1_tensor, marked_e2_tensor, marked_head, marked_tail, attention_mask, relation_emb, relation_head_emb, relation_tail_emb, label_ids
+    batch = (tokens_tensors, marked_e1_tensor, marked_e2_tensor, marked_head, marked_tail,
+             attention_mask, relation_emb, relation_head_emb, relation_tail_emb, label_ids)
+    if len(samples[0]) == 11:
+        return (*batch, [sample[10] for sample in samples])
+    return batch
 
 
 class FewRelDataset(Dataset):
-    def __init__(self, args, mode, data, rel2vec, relation2idx):
+    def __init__(self, args, mode, data, rel2vec, relation2idx, *, include_sample_indices=False):
         assert mode in ['train', 'test']
         self.mode = mode
         self.data = data
         self.rel2vec = rel2vec
         self.relation2idx = relation2idx
+        self.include_sample_indices = include_sample_indices
         self.len = len(data)
         self.tokenizer = AutoTokenizer.from_pretrained(
             args.pretrained_model)
@@ -187,15 +192,16 @@ class FewRelDataset(Dataset):
         relation_emb, relation_head_emb, relation_tail_emb = self.rel2vec[single_data['relation']]
         tokens_ids = torch.tensor(tokens_ids)
         label_idx_tensor = None
-        if self.mode == 'train':
+        if self.mode == 'train' or self.include_sample_indices:
             label_idx = int(self.relation2idx[single_data['relation']])
             label_idx_tensor = torch.tensor(label_idx)
-        elif self.mode == 'test':
-            label_idx_tensor = None
 
-        return (
+        sample = (
             tokens_ids, attention_mask, marked_e1, marked_e2, mark_head, mark_tail, relation_emb, relation_head_emb,
             relation_tail_emb, label_idx_tensor)
+        if self.include_sample_indices:
+            return (*sample, idx)
+        return sample
 
     def __len__(self):
         return self.len

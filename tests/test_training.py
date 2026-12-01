@@ -1,4 +1,6 @@
 """Offline integration tests: no Hub download or external dataset required."""
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -6,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 os.environ['HF_HUB_OFFLINE'] = '1'
@@ -18,6 +21,7 @@ import torch
 from transformers import BertConfig, BertModel, BertTokenizer
 from sentence_transformers import SentenceTransformer, models
 from data_process import FewRelDataset, create_mini_batch
+from evaluation import evaluate
 from model import REMatchingModel, emb_proj
 from runtime import load_checkpoint, ordered_labels
 
@@ -136,6 +140,61 @@ class TrainingIntegrationTest(unittest.TestCase):
         run('train.py', ['--unseen', '2', '--epochs', '5', '--batch_size', '2',
                          '--max_steps', '1', '--ckpt_dir', str(smoke_output)])
         self.assertTrue(any(smoke_output.iterdir()))
+
+    def test_error_analysis_preserves_evaluator_and_final_checkpoint(self):
+        from train import main
+
+        labels = np.eye(2)
+        eval_args = (SimpleNamespace(alpha=0.33, unseen=2), labels, labels, labels, labels, labels, labels, [0, 1])
+        with redirect_stdout(io.StringIO()):
+            original = evaluate(*eval_args, {0: 'P1', 1: 'P2'})
+        logged = evaluate(*eval_args, return_predictions=True)
+        self.assertEqual(original, logged[:3])
+        np.testing.assert_array_equal(logged[3], [0, 1])
+
+        data = self.base / 'fewrel-m15'
+        descriptions = data / 'fewrel/relation_description'
+        descriptions.mkdir(parents=True)
+        rel2id = data / 'rel2id/fewrel_rel2id'
+        rel2id.mkdir(parents=True)
+        relation_names = [f'P{i}' for i in range(17)]
+        (rel2id / 'fewrel_rel2id_15_ori.json').write_text(json.dumps({
+            'train': {r: i for i, r in enumerate(relation_names[:2])},
+            'test': {r: i for i, r in enumerate(relation_names[2:])},
+        }))
+        (data / 'fewrel/fewrel_dataset.json').write_text(json.dumps([self.sample(r) for r in relation_names]))
+        (descriptions / 'relation_description_addsynonym_processed.json').write_text(json.dumps([
+            {'relation': r, 'description': ['alice', 'met', 'bob'], 'h': ['person'], 't': ['person']}
+            for r in relation_names]))
+
+        common = ['train.py', '--device', 'cpu', '--unseen', '15', '--epochs', '2', '--batch_size', '2', '--max_length', '32',
+                  '--dataset_path', str(data), '--rel2id_path', str(data / 'rel2id'),
+                  '--pretrained_model', str(self.backbone), '--description_model', str(self.description)]
+        checkpoints = []
+        for logging in (False, True):
+            output = data / ('logged' if logging else 'standard')
+            log = output / 're_matching_fewrel_m15.jsonl'
+            args = [*common, '--ckpt_dir', str(output / 'ckpt')]
+            if logging:
+                args += ['--error-analysis', '--error-output', str(log)]
+            with patch.object(sys, 'argv', args), redirect_stdout(io.StringIO()) as stdout:
+                main()
+            self.assertEqual(stdout.getvalue().count('EVALUATION ON Test DATA'), 2 if logging else 1)
+            checkpoints.append(next(p for p in (output / 'ckpt').iterdir() if p.suffix != '.json'))
+        summary = json.loads(log.read_text(encoding='utf-8').splitlines()[0])
+        self.assertEqual(summary['checkpoint_name'], checkpoints[0].name)
+        self.assertEqual([row['epoch'] for row in summary['epoch_metrics']], [1, 2])
+        self.assertEqual(summary['total_samples'], 15)
+        self.assertEqual(summary['last_epoch'], 2)
+        standard, logged = (torch.load(path, weights_only=True) for path in checkpoints)
+        torch.testing.assert_close(standard, logged, rtol=0, atol=0)
+
+        before = log.read_bytes()
+        with (patch.object(sys, 'argv', args), redirect_stdout(io.StringIO()),
+              patch('train.extract_relation_emb', return_value=(None, None, None, list(reversed(range(15))), list(range(15)))),
+              self.assertRaisesRegex(ValueError, 'sample order or gold labels changed')):
+            main()
+        self.assertEqual(log.read_bytes(), before)
 
 
 if __name__ == '__main__':

@@ -22,7 +22,40 @@ Each runs five splits and writes to its own output directory. Both use the
 dataset committed in this repository, so a separate Kaggle dataset attachment
 is optional.
 
-Wiki-ZSL notebooks for separate Kaggle sessions:
+### FewRel m=15 error analysis
+
+Run these commands from the repository root to train and record prediction
+errors for all five FewRel `m=15` splits.
+
+```bash
+for split in ori 40 41 42 43; do
+    python -u model/train.py --device cuda --dataset fewrel --unseen 15 \
+        --rel_split_seed "$split" --error-analysis \
+        --error-output outputs/re_matching_fewrel_m15.jsonl || break
+done
+```
+
+`--error-analysis` evaluates the same test split after every epoch and defaults
+to `outputs/re_matching_fewrel_m15.jsonl`. `--error-output` also enables the
+feature. The JSONL holds `seed_summary` and `seed_error_sample` records per split
+and an `m_summary` for completed splits. A successful rerun replaces that split's
+records. `sample_id` is the zero-based row in the original processed dataset, and
+`sample_idx` is the zero-based row in the filtered test split. Use a single
+dataset file and training configuration for a set of comparable runs.
+
+The checkpoint and official metrics come from the final epoch. For the group
+missed in every epoch, confusion pairs use the prediction from the epoch with
+the highest test F1. If F1 ties, the first such epoch is used. With `--max_steps`,
+the default log moves to `outputs/smoke/`. Use `--ckpt_dir outputs/smoke/ckpt` to
+keep smoke checkpoints together with that log.
+
+The [FewRel m=15 Kaggle notebook](notebooks/kaggle_fewrel_m15.ipynb) calls this
+CLI and saves its JSONL, checkpoints, terminal logs and CSV summaries under
+`/kaggle/working/fewrel_m15_error_analysis_cli`. Set `REPO_REF` to a commit with
+the CLI when using a specific checkout on Kaggle.
+
+### Wiki-ZSL notebooks for separate Kaggle sessions
+
 [m = 5](notebooks/kaggle_wikizsl_m5.ipynb),
 [m = 10](notebooks/kaggle_wikizsl_m10.ipynb), and
 [m = 15](notebooks/kaggle_wikizsl_m15.ipynb).

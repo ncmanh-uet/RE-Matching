@@ -1,5 +1,8 @@
+from argparse import ArgumentParser
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import numpy as np
 import data_process
 import torch
@@ -8,7 +11,7 @@ from transformers import AutoConfig
 from evaluation import extract_relation_emb, evaluate
 from model import REMatchingModel
 from transformers import get_linear_schedule_with_warmup
-from argparse import ArgumentParser
+from error_analysis import FEWREL_M15_LOG, FEWREL_M15_SPLITS, build_split_records, update_error_log
 from runtime import set_seed, ROOT, resolve_device, ordered_labels, validate_data, save_run
 
 def main():
@@ -44,6 +47,8 @@ def main():
     parser.add_argument('--eval_batch_size', type=int, default=32)
     parser.add_argument('--ckpt_dir', default=str(ROOT / 'ckpt'))
     parser.add_argument('--max_steps', type=int, default=None, help='Limit optimizer steps for smoke testing')
+    parser.add_argument('--error-analysis', action='store_true', help='Analyze test predictions from each epoch')
+    parser.add_argument('--error-output', help='Enable error analysis and write the combined JSONL to this path')
     args = parser.parse_args()
     if args.batch_size < 1 or args.epochs < 1 or args.num_negsample < 0:
         parser.error('batch_size/epochs must be positive; num_negsample must be non-negative')
@@ -51,6 +56,15 @@ def main():
         parser.error('Invalid warm_up, eval_batch_size, or max_length')
     if args.max_steps is not None and args.max_steps < 1:
         parser.error('max_steps must be positive')
+    args.error_analysis = args.error_analysis or args.error_output is not None
+    if args.error_analysis:
+        if (args.dataset != 'fewrel' or args.unseen != 15 or args.rel_split_seed not in FEWREL_M15_SPLITS):
+            parser.error('Error analysis supports FewRel m=15 with split ori, 40, 41, 42, or 43')
+        if args.error_output is None:
+            output_dir = ROOT / 'outputs'
+            if args.max_steps is not None:
+                output_dir /= 'smoke'
+            args.error_output = str(output_dir / FEWREL_M15_LOG)
     # ckpt_save_path, dataset ,relation_description, rel2id path
 
     args.ckpt_save_path = os.path.join(args.ckpt_dir, f'{args.dataset}_split_{args.rel_split_seed}_unseen_{args.unseen}')
@@ -86,10 +100,17 @@ def main():
         train_desc = [i for i in relation_desc if i['relation'] in train_label]
         test_desc = [i for i in relation_desc if i['relation'] in test_label]
     # load data
-    with open(args.dataset_file, 'r', encoding='utf-8') as d:
-        raw_data = json.load(d)
-        training_data = [i for i in raw_data if i['relation'] in train_label]
-        test_data = [i for i in raw_data if i['relation'] in test_label]
+    if args.error_analysis:
+        raw_bytes = Path(args.dataset_file).read_bytes()
+        dataset_sha256 = sha256(raw_bytes).hexdigest()
+        raw_data = json.loads(raw_bytes.decode('utf-8'))
+        del raw_bytes
+    else:
+        with open(args.dataset_file, 'r', encoding='utf-8') as d:
+            raw_data = json.load(d)
+    training_data = [row for row in raw_data if row['relation'] in train_relation2idx]
+    test_sample_ids = [idx for idx, row in enumerate(raw_data) if row['relation'] in test_relation2idx]
+    test_data = [raw_data[idx] for idx in test_sample_ids]
 
     validate_data(args, training_data, test_data, train_desc, test_desc, train_label, test_label)
 
@@ -129,9 +150,12 @@ def main():
     # To evaluate the inference time
     test_batchsize = args.eval_batch_size
 
-    testset = data_process.FewRelDataset(args, 'test', test_data, test_rel2vec, test_relation2idx)
+    testset = data_process.FewRelDataset(args, 'test', test_data, test_rel2vec, test_relation2idx,
+                                        include_sample_indices=args.error_analysis)
+    # Extra iterations of the test loader must not advance the training RNG.
+    test_generator = torch.Generator().manual_seed(args.seed) if args.error_analysis else None
     testloader = DataLoader(testset, batch_size=test_batchsize,
-                            collate_fn=data_process.create_mini_batch, shuffle=False)
+                            collate_fn=data_process.create_mini_batch, shuffle=False, generator=test_generator)
 
     train_y_attr, test_y_attr, test_y, test_y_e1, test_y_e2, train_y_e1, train_y_e2 = [], [], [], [], [], [], []
 
@@ -163,6 +187,7 @@ def main():
     scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, num_training_steps)
 
     test_pt, test_rt, test_f1t = 0.0, 0.0, 0.0
+    epoch_results = []
     global_step = 0
     for epoch in range(args.epochs):
         model.train()
@@ -212,12 +237,30 @@ def main():
             if global_step >= num_training_steps:
                 break
 
-        if epoch == args.epochs - 1 or global_step >= num_training_steps:
+        final_epoch = epoch == args.epochs - 1 or global_step >= num_training_steps
+        if args.error_analysis or final_epoch:
             print('============== EVALUATION ON Test DATA ==============')
-            preds, e1_hs, e2_hs = extract_relation_emb(model, testloader, 'test')
-            test_pt, test_rt, test_f1t = evaluate(args, preds.cpu(), e1_hs.cpu(), e2_hs.cpu(), test_y_attr, test_y_e1,
-                                                  test_y_e2, test_y)
-            save_run(args, model, args.ckpt_save_path + f'_f1_{test_f1t}')
+            embedded = extract_relation_emb(model, testloader, 'test', return_sample_metadata=args.error_analysis)
+            preds, e1_hs, e2_hs = embedded[:3]
+            if args.error_analysis:
+                sample_indices, gold_labels = embedded[3:]
+                if sample_indices != list(range(len(test_data))) or gold_labels != test_y.tolist():
+                    raise ValueError(f'Test sample order or gold labels changed at epoch {epoch + 1}')
+            result = evaluate(args, preds, e1_hs, e2_hs, test_y_attr, test_y_e1, test_y_e2, test_y,
+                              return_predictions=args.error_analysis)
+            test_pt, test_rt, test_f1t = result[:3]
+            if args.error_analysis:
+                epoch_results.append(dict(epoch=epoch + 1, precision=test_pt, recall=test_rt,
+                                          f1=test_f1t, predictions=result[3].tolist()))
+                print(f'[test epoch {epoch + 1}] precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1: {test_f1t:.4f}')
+        if final_epoch:
+            checkpoint = args.ckpt_save_path + f'_f1_{test_f1t}'
+            save_run(args, model, checkpoint)
+            if args.error_analysis:
+                records = build_split_records(args.rel_split_seed, args.seed, dataset_sha256, Path(checkpoint).name,
+                                              test_label, test_data, test_sample_ids, epoch_results)
+                update_error_log(args.error_output, records)
+                print(f'[error analysis] {args.error_output}')
             break
         print("* " * 20)
     print(f'[test] final precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1 score: {test_f1t:.4f}')

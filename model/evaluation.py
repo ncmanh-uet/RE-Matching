@@ -37,11 +37,11 @@ def compute_macro_PRF(predicted_idx, gold_idx, i=-1, empty_label=None):
     return avg_prec, avg_rec, f1
 
 
-def extract_relation_emb(model, testloader, mode):
+def extract_relation_emb(model, testloader, mode, *, return_sample_metadata=False):
     out_sentence_embs = None
-    out_labels = None
     e1_hs = None
     e2_hs = None
+    sample_indices, gold_labels = [], []
     model.eval()
     device = next(model.parameters()).device
     for data in testloader:
@@ -60,6 +60,11 @@ def extract_relation_emb(model, testloader, mode):
                                                           input_relation_tail_emb=relation_tail_emb
                                                           )
 
+        if return_sample_metadata:
+            if any(len(emb) != len(data[10]) for emb in (out_sentence_emb, e1_h, e2_h)):
+                raise ValueError('Test embeddings and sample indices have different batch sizes')
+            sample_indices.extend(data[10])
+            gold_labels.extend(data[9].tolist())
         if out_sentence_embs is None:
             out_sentence_embs = out_sentence_emb.cpu()
             e1_hs = e1_h.cpu()
@@ -69,6 +74,8 @@ def extract_relation_emb(model, testloader, mode):
             e1_hs = torch.cat((e1_hs, e1_h.cpu()))
             e2_hs = torch.cat((e2_hs, e2_h.cpu()))
 
+    if return_sample_metadata:
+        return out_sentence_embs, e1_hs, e2_hs, sample_indices, gold_labels
     return out_sentence_embs, e1_hs, e2_hs
 
 
@@ -114,7 +121,8 @@ def single_relation_evaluate(args, predicted_idx, gold_idx, idx2relation=None):
     return single_evaluate
 
 
-def evaluate(args, preds, e1_hs, e2_hs, y_attr, y_e1, y_e2, true_label, idx2relation=None):
+def evaluate(args, preds, e1_hs, e2_hs, y_attr, y_e1, y_e2, true_label, idx2relation=None, *,
+             return_predictions=False):
     sent_dist = cosine_similarity(y_attr, preds)
     e1_dist = cosine_similarity(y_e1, e1_hs)
     e2_dist = cosine_similarity(y_e2, e2_hs)
@@ -126,4 +134,6 @@ def evaluate(args, preds, e1_hs, e2_hs, y_attr, y_e1, y_e2, true_label, idx2rela
         print('single_relation result: ')
         print(sort_result)
     p_macro, r_macro, f_macro = compute_macro_PRF(predictions, np.array(true_label))
+    if return_predictions:
+        return p_macro, r_macro, f_macro, predictions
     return p_macro, r_macro, f_macro
