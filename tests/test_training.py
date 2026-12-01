@@ -196,6 +196,37 @@ class TrainingIntegrationTest(unittest.TestCase):
             main()
         self.assertEqual(log.read_bytes(), before)
 
+    def test_cross_domain_saves_the_best_dev_epoch_without_reading_test_data(self):
+        from train import main, save_run
+
+        data = self.base / 'cross-domain'
+        split = data / 'seed_42'
+        split.mkdir(parents=True)
+        relations = [f'P{i}' for i in range(80)]
+        for name, labels in [('train', relations[:75]), ('dev', relations[75:])]:
+            (split / f'{name}_labels.json').write_text(json.dumps(labels))
+            (split / f'{name}.json').write_text(json.dumps([
+                dict(sentence=['alice', 'met', 'bob'], head=[0, 1], tail=[2, 3], relation=r)
+                for r in labels]))
+        (data / 'relation_descriptions.json').write_text(json.dumps([
+            dict(relation=r, description=['alice', 'met', 'bob'], h=['person'], t=['person'])
+            for r in relations]))
+
+        output = data / 'checkpoint'
+        argv = ['train.py', '--cross-domain', str(data), '--device', 'cpu', '--epochs', '3',
+                '--batch_size', '16', '--max_length', '32', '--ckpt_dir', str(output),
+                '--pretrained_model', str(self.backbone), '--description_model', str(self.description)]
+        with (patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()) as stdout,
+              patch('train.evaluate', side_effect=[(0.4, 0.4, 0.4), (0.7, 0.7, 0.7), (0.6, 0.6, 0.6)]),
+              patch('train.save_run', wraps=save_run) as save):
+            main()
+        training = json.loads((output / 'training.json').read_text(encoding='utf-8'))
+        self.assertEqual(training['best_dev']['epoch'], 2)
+        self.assertEqual([entry['epoch'] for entry in training['dev_by_epoch']], [1, 2, 3])
+        self.assertEqual(save.call_count, 2)
+        self.assertTrue((output / 'best_dev.pt').is_file())
+        self.assertEqual(stdout.getvalue().count('EVALUATION ON Dev DATA'), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

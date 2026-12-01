@@ -9,6 +9,7 @@ import torch
 from torch.utils.data import DataLoader
 from transformers import AutoConfig
 from evaluation import extract_relation_emb, evaluate
+from cross_domain import DESCRIPTION_MODEL, load_split, write_json
 from model import REMatchingModel
 from transformers import get_linear_schedule_with_warmup
 from error_analysis import FEWREL_M15_LOG, FEWREL_M15_SPLITS, build_split_records, update_error_log
@@ -47,6 +48,7 @@ def main():
     parser.add_argument('--eval_batch_size', type=int, default=32)
     parser.add_argument('--ckpt_dir', default=str(ROOT / 'ckpt'))
     parser.add_argument('--max_steps', type=int, default=None, help='Limit optimizer steps for smoke testing')
+    parser.add_argument('--cross-domain', help='Prepared cross-domain data directory; select checkpoints with FewRel dev')
     parser.add_argument('--error-analysis', action='store_true', help='Analyze test predictions from each epoch')
     parser.add_argument('--error-output', help='Enable error analysis and write the combined JSONL to this path')
     args = parser.parse_args()
@@ -58,7 +60,7 @@ def main():
         parser.error('max_steps must be positive')
     args.error_analysis = args.error_analysis or args.error_output is not None
     if args.error_analysis:
-        if (args.dataset != 'fewrel' or args.unseen != 15 or args.rel_split_seed not in FEWREL_M15_SPLITS):
+        if (args.cross_domain or args.dataset != 'fewrel' or args.unseen != 15 or args.rel_split_seed not in FEWREL_M15_SPLITS):
             parser.error('Error analysis supports FewRel m=15 with split ori, 40, 41, 42, or 43')
         if args.error_output is None:
             output_dir = ROOT / 'outputs'
@@ -74,11 +76,6 @@ def main():
                                                   args.relation_description)
     args.rel2id_file = os.path.join(args.rel2id_path, f'{args.dataset}_rel2id',
                                     f'{args.dataset}_rel2id_{str(args.unseen)}_{args.rel_split_seed}.json')
-    print('ckpt_save_path:', args.ckpt_save_path)
-    print('dataset_file_path : ', args.dataset_file)
-    print('relation_description_file_path : ', args.relation_description_file)
-    print('rel2id_file_path : ', args.rel2id_file)
-
     # cuda set
     os.environ['CUDA_VISIBLE_DEVICES'] = args.visible_device
     args.device = str(resolve_device(args.device))
@@ -86,11 +83,42 @@ def main():
 
     set_seed(args.seed)
 
-    with open(args.rel2id_file, 'r', encoding='utf-8') as r2id:
-        relation2idx = json.load(r2id)
+    if args.cross_domain:
+        data_dir = Path(args.cross_domain)
+        seed_dir = data_dir / f'seed_{args.seed}'
+        args.description_model = args.description_model or DESCRIPTION_MODEL
+        args.dataset_file = str(seed_dir / 'train.json')
+        args.dev_file = str(seed_dir / 'dev.json')
+        args.relation_description_file = str(data_dir / 'relation_descriptions.json')
+        args.ckpt_save_path = str(Path(args.ckpt_dir) / 'best_dev.pt')
+        training_summary = Path(args.ckpt_dir) / 'training.json'
+        training_summary.unlink(missing_ok=True)
+        training_data, train_relation2idx = load_split(seed_dir, 'train')
+        test_data, test_relation2idx = load_split(seed_dir, 'dev')
+        if (len(train_relation2idx) != 75 or len(test_relation2idx) != 5
+                or train_relation2idx.keys() & test_relation2idx.keys()):
+            raise ValueError('Cross-domain training requires 75 train and 5 disjoint dev relations')
+    else:
+        with open(args.rel2id_file, 'r', encoding='utf-8') as r2id:
+            relation2idx = json.load(r2id)
         train_relation2idx, test_relation2idx = relation2idx['train'], relation2idx['test']
-        train_idx2relation, test_idx2relation, = dict((v, k) for k, v in train_relation2idx.items()), \
-                                                 dict((v, k) for k, v in test_relation2idx.items())
+        if args.error_analysis:
+            raw_bytes = Path(args.dataset_file).read_bytes()
+            dataset_sha256 = sha256(raw_bytes).hexdigest()
+            raw_data = json.loads(raw_bytes.decode('utf-8'))
+            del raw_bytes
+        else:
+            with open(args.dataset_file, 'r', encoding='utf-8') as d:
+                raw_data = json.load(d)
+        training_data = [row for row in raw_data if row['relation'] in train_relation2idx]
+        test_sample_ids = [idx for idx, row in enumerate(raw_data) if row['relation'] in test_relation2idx]
+        test_data = [raw_data[idx] for idx in test_sample_ids]
+
+    print('ckpt_save_path:', args.ckpt_save_path)
+    print('dataset_file_path : ', args.dataset_file)
+    print('relation_description_file_path : ', args.relation_description_file)
+    print('dev_file_path:' if args.cross_domain else 'rel2id_file_path : ',
+          args.dev_file if args.cross_domain else args.rel2id_file)
 
     train_label, test_label = ordered_labels(train_relation2idx), ordered_labels(test_relation2idx)
 
@@ -99,26 +127,14 @@ def main():
         relation_desc = json.load(rd)
         train_desc = [i for i in relation_desc if i['relation'] in train_label]
         test_desc = [i for i in relation_desc if i['relation'] in test_label]
-    # load data
-    if args.error_analysis:
-        raw_bytes = Path(args.dataset_file).read_bytes()
-        dataset_sha256 = sha256(raw_bytes).hexdigest()
-        raw_data = json.loads(raw_bytes.decode('utf-8'))
-        del raw_bytes
-    else:
-        with open(args.dataset_file, 'r', encoding='utf-8') as d:
-            raw_data = json.load(d)
-    training_data = [row for row in raw_data if row['relation'] in train_relation2idx]
-    test_sample_ids = [idx for idx, row in enumerate(raw_data) if row['relation'] in test_relation2idx]
-    test_data = [raw_data[idx] for idx in test_sample_ids]
-
     validate_data(args, training_data, test_data, train_desc, test_desc, train_label, test_label)
 
     # print info
     print(
         f'args_config: alpha:{args.alpha}, lr:{args.lr},seed:{args.seed},epochs:{args.epochs}')
-    print('there are {} kinds of relation in test.'.format(len(set(test_label))))
-    print('the lengths of test data is {} '.format(len(test_data)))
+    evaluation_split = 'dev' if args.cross_domain else 'test'
+    print(f'there are {len(test_label)} kinds of relation in {evaluation_split}.')
+    print(f'the lengths of {evaluation_split} data is {len(test_data)} ')
 
     # load description
     train_rel2vec, test_rel2vec = data_process.generate_attribute(args, train_desc, test_desc)
@@ -153,7 +169,7 @@ def main():
     testset = data_process.FewRelDataset(args, 'test', test_data, test_rel2vec, test_relation2idx,
                                         include_sample_indices=args.error_analysis)
     # Extra iterations of the test loader must not advance the training RNG.
-    test_generator = torch.Generator().manual_seed(args.seed) if args.error_analysis else None
+    test_generator = torch.Generator().manual_seed(args.seed) if args.error_analysis or args.cross_domain else None
     testloader = DataLoader(testset, batch_size=test_batchsize,
                             collate_fn=data_process.create_mini_batch, shuffle=False, generator=test_generator)
 
@@ -188,6 +204,7 @@ def main():
 
     test_pt, test_rt, test_f1t = 0.0, 0.0, 0.0
     epoch_results = []
+    best_dev = None
     global_step = 0
     for epoch in range(args.epochs):
         model.train()
@@ -238,8 +255,8 @@ def main():
                 break
 
         final_epoch = epoch == args.epochs - 1 or global_step >= num_training_steps
-        if args.error_analysis or final_epoch:
-            print('============== EVALUATION ON Test DATA ==============')
+        if args.cross_domain or args.error_analysis or final_epoch:
+            print(f'============== EVALUATION ON {evaluation_split.title()} DATA ==============')
             embedded = extract_relation_emb(model, testloader, 'test', return_sample_metadata=args.error_analysis)
             preds, e1_hs, e2_hs = embedded[:3]
             if args.error_analysis:
@@ -249,11 +266,22 @@ def main():
             result = evaluate(args, preds, e1_hs, e2_hs, test_y_attr, test_y_e1, test_y_e2, test_y,
                               return_predictions=args.error_analysis)
             test_pt, test_rt, test_f1t = result[:3]
+            if args.cross_domain:
+                dev = dict(epoch=epoch + 1, precision=test_pt, recall=test_rt, f1=test_f1t)
+                epoch_results.append(dev)
+                print(f'[dev epoch {epoch + 1}] precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1: {test_f1t:.4f}')
+                if best_dev is None or dev['f1'] > best_dev['f1']:
+                    best_dev = dev
+                    save_run(args, model, args.ckpt_save_path)
             if args.error_analysis:
                 epoch_results.append(dict(epoch=epoch + 1, precision=test_pt, recall=test_rt,
                                           f1=test_f1t, predictions=result[3].tolist()))
                 print(f'[test epoch {epoch + 1}] precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1: {test_f1t:.4f}')
         if final_epoch:
+            if args.cross_domain:
+                write_json(training_summary, dict(seed=args.seed, global_steps=global_step, best_dev=best_dev,
+                                                  dev_by_epoch=epoch_results, checkpoint='best_dev.pt'))
+                break
             checkpoint = args.ckpt_save_path + f'_f1_{test_f1t}'
             save_run(args, model, checkpoint)
             if args.error_analysis:
@@ -263,7 +291,10 @@ def main():
                 print(f'[error analysis] {args.error_output}')
             break
         print("* " * 20)
-    print(f'[test] final precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1 score: {test_f1t:.4f}')
+    if args.cross_domain:
+        print(f"[dev] Best epoch {best_dev['epoch']}, F1 {best_dev['f1']:.4f}, checkpoint {args.ckpt_save_path}")
+    else:
+        print(f'[test] final precision: {test_pt:.4f}, recall: {test_rt:.4f}, f1 score: {test_f1t:.4f}')
 
 
 if __name__ == "__main__":

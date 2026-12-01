@@ -54,6 +54,46 @@ CLI and saves its JSONL, checkpoints, terminal logs and CSV summaries under
 `/kaggle/working/fewrel_m15_error_analysis_cli`. Set `REPO_REF` to a commit with
 the CLI when using a specific checkout on Kaggle.
 
+### FewRel → NYT / PubMed
+
+The cross-domain benchmark uses the 80 FewRel `train_wiki` + `val_wiki`
+relations as its source pool. For each seed `42`–`46`, it trains on 75
+relations, evaluates on 5 held-out FewRel relations after every epoch and saves
+the checkpoint with the highest dev F1. The first epoch wins a tie.
+
+```sh
+python prepare_cross_domain.py
+python -u model/cross_domain.py --device cuda
+```
+
+The preparation script uses the repository's processed FewRel and the two
+official inputs `data/val_nyt.json` and `data/val_pubmed.json`. It writes
+`Datasets/cross_domain/seed_*`, with `train.json`, `dev.json`, their label files
+and `nyt/m*/test.json` or `pubmed/m*/test.json` plus test label files. NYT
+`m=2,5,10,15` uses only relations outside all 80 FewRel labels. NYT `m=25`
+uses every NYT label, including the eight shared with FewRel. PubMed uses
+`m=2,5,8,10`. Candidate subsets are nested within each seed and domain.
+
+The launcher runs one training per backbone and seed, then evaluates the same
+checkpoint on all nine test sets. It compares `bert-base-uncased`,
+`uclanlp/newsbert`, and the abstracts + full-text version of BiomedBERT with
+the same frozen `sentence-transformers/stsb-bert-base` description encoder.
+For a smaller run pass `--backbones bert --seeds 42`. To run training alone,
+use `python model/train.py --cross-domain Datasets/cross_domain --seed 42 --device cuda --ckpt_dir outputs/dev_only/seed_42`.
+
+`outputs/cross_domain/` contains `results.csv`, `summary.csv` (mean and sample
+standard deviation across seeds), and each run's `best_dev.pt`, `training.json`,
+`test_results.json`, `train.log` and `demo_m5.json` for both target domains. A retry
+with the same configuration reuses completed checkpoints. The
+[split Kaggle notebooks](notebooks/kaggle_cross_domain_runs/) each run one
+backbone and one seed, then evaluate all nine test configurations. Import the
+individual `.ipynb`, check GPU and Internet in Kaggle and choose **Save Version
+→ Save & Run All**. Each notebook downloads the pinned public data and includes
+the source code and relation descriptions. Regenerate all 15 files with
+`python notebooks/build_kaggle_cross_domain.py`. The
+[combined notebook](notebooks/kaggle_cross_domain.ipynb) is also available for
+running multiple jobs in a single session with the attached source bundle.
+
 ### Wiki-ZSL notebooks for separate Kaggle sessions
 
 [m = 5](notebooks/kaggle_wikizsl_m5.ipynb),
