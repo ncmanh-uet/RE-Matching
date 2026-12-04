@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RE-Matching · Inference</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main id="studio" aria-busy="true">
+    <header class="toolbar">
+      <div class="identity"><span class="mark" aria-hidden="true">⊞</span><strong>RE-Matching</strong><span class="muted checkpoint">BERT · seed 46</span></div>
+      <label class="sr-only" for="case">Ca nghiên cứu</label><select id="case"></select>
+      <button id="edit" type="button">Sửa input</button>
+      <button id="settings" type="button">Ứng viên &amp; trọng số</button>
+      <div class="spacer"></div>
+      <output id="mode" role="status">Đang tải…</output>
+      <button id="appendix" type="button">Phụ lục ↗</button>
+    </header>
+    <section id="canvas" aria-labelledby="scene-title">
+      <header class="scene-header">
+        <div><h1 id="scene-title"></h1><p id="scene-caption"></p></div>
+        <div id="inspectors" class="inspectors"></div>
+      </header>
+      <div id="scene" class="scene" tabindex="0" aria-label="Canvas inference"></div>
+      <footer class="scene-footer">
+        <span id="scene-ref"></span>
+        <div class="legend"><span class="head">Head</span><span class="tail">Tail</span><span class="ctx">Context</span><span class="common">Thành phần chung</span></div>
+      </footer>
+    </section>
+    <section class="transport" aria-label="Điều khiển pipeline">
+      <nav id="steps" aria-label="Các bước inference"></nav>
+      <div class="playback">
+        <button id="previous" type="button" title="Bước trước" aria-label="Bước trước">←</button>
+        <button id="play" type="button">▶ Phát</button>
+        <button id="next" type="button" title="Bước sau" aria-label="Bước sau">→</button>
+        <button id="replay" type="button" title="Diễn lại bước hiện tại">↻ Phát lại bước</button>
+        <span id="position" class="mono"></span>
+        <label for="scrub" class="sr-only">Vị trí trong pipeline</label>
+        <input id="scrub" type="range" min="0" max="799" value="0">
+        <label for="speed" class="sr-only">Tốc độ phát</label>
+        <select id="speed"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <header class="dialog-header"><h2 id="edit-title">Sửa input</h2><button type="button" data-close aria-label="Đóng">×</button></header>
+      <label for="sentence">Câu · mỗi token cách nhau bằng dấu cách</label>
+      <textarea id="sentence" rows="3" maxlength="6000" required></textarea>
+      <div class="span-fields">
+        <fieldset class="head"><legend>Head [đầu, cuối)</legend><input id="h0" aria-label="Head đầu" type="number" min="0" required><input id="h1" aria-label="Head cuối" type="number" min="1" required></fieldset>
+        <fieldset class="tail"><legend>Tail [đầu, cuối)</legend><input id="t0" aria-label="Tail đầu" type="number" min="0" required><input id="t1" aria-label="Tail cuối" type="number" min="1" required></fieldset>
+      </div>
+      <div id="edit-preview" class="token-strip edit-preview" aria-label="Chỉ số token"></div>
+      <footer class="dialog-footer"><output id="edit-status" role="status"></output><div class="dialog-actions"><button id="restore-input" type="button">Khôi phục câu mẫu</button><button class="primary" id="submit-edit" type="submit">Chạy checkpoint</button></div></footer>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <header class="dialog-header"><h2 id="settings-title">Ứng viên &amp; trọng số</h2><button type="button" data-close aria-label="Đóng">×</button></header>
+    <div class="settings-controls">
+      <label class="check"><input type="checkbox" id="projection" checked> Dùng phép chiếu</label>
+      <label for="alpha">α <output id="alpha-value" class="mono"></output></label>
+      <input id="alpha" type="range" min="0" max="50" value="33" aria-label="Trọng số head và tail">
+      <button id="reset" type="button">Khôi phục cấu hình ca</button>
+    </div>
+    <p class="muted">Chọn nhãn tham gia argmax. Các thay đổi áp dụng ngay.</p>
+    <div id="candidate-options" class="candidates"></div>
+    <output id="settings-status" class="muted" role="status"></output>
+  </dialog>
+
+  <dialog id="appendix-dialog" aria-labelledby="appendix-title">
+    <header class="dialog-header"><h2 id="appendix-title">Phụ lục kỹ thuật</h2><button type="button" data-close aria-label="Đóng">×</button></header>
+    <article>
+      <h3>Dữ liệu và trọng số</h3>
+      <p id="provenance"></p>
+      <p>Trace offline lưu các phép tính từ BERT base seed 46, epoch 5. Chạy checkpoint tính lại nhánh câu trên CPU và nạp các vector mô tả Sentence-BERT đã tiền tính. Mỗi ca có nguồn và chỉ số dòng trong tập validation. Nhãn gốc chỉ đi kèm câu từ dữ liệu.</p>
+      <h3>Mã hóa đầu vào và mô tả · §3.2, Eq. 1–4</h3>
+      <p><code>H = BERT(ids)</code>. Repo chèn <code>#</code> quanh head và <code>@</code> quanh tail. Đầu vào lớp tuyến tính là cặp hidden state của hai marker mở, theo thứ tự head rồi tail. <code>x = W[H[#]; H[@]] + b</code> có 768 chiều. MaxPool repo nhân mask trước khi lấy max, nên các vị trí ngoài span góp giá trị 0. Hai nhánh thực thể đi qua <code>tanh</code>.</p>
+      <p>Sentence-BERT cố định dùng mean pooling có mask cho ba chuỗi riêng. Repo tạo cả hai template bằng <code>the entity types including …</code>. Vector mẫu chỉ hiện tám tọa độ đầu, còn phép tính dùng toàn bộ 768 chiều.</p>
+      <h3>Gom thành phần chung và phép chiếu · §3.3, Eq. 5–11</h3>
+      <p><code>a = softmax(qHᵀ)</code>, <code>x* = Σⱼ aⱼHⱼ</code>. Trọng số thuộc query học được của bộ gom, gồm cả token đặc biệt. Bước huấn luyện classifier dùng gradient reversal. Inference dùng query đã học.</p>
+      <p><code>P(a,b) = (a·b)b / max(b·b, ε)</code>. Paper giữ phần dư <code>r = x − P(x,x*)</code>. Repo tính thêm <code>P(x,r)</code> rồi <code>tanh</code>. Hình học biểu diễn <code>x</code> theo hướng <code>x*</code> và hướng phần dư trực giao, trước <code>tanh</code>. Tắt phép chiếu đưa <code>tanh(x)</code> vào nhánh context.</p>
+      <h3>Cosine và dự đoán · §3.4, Eq. 12</h3>
+      <p><code>cos(u,v) = (u·v)/(‖u‖‖v‖)</code>. Với <code>α = 0.33</code>, điểm là <code>0.34·context + 0.33·head + 0.33·tail</code>. Đây là điểm xếp hạng trong [−1,1]. Argmax lấy nhãn đầu trong thứ tự ứng viên khi bằng điểm. Số trên hình được làm tròn khi hiển thị. Chế độ thử nghiệm tính lại tổng từ cosine float32.</p>
+      <h3>Nguồn</h3>
+      <ul>
+        <li><a target="_blank" rel="noopener" href="https://aclanthology.org/2023.acl-long.369/">Zhao et al. · RE-Matching · ACL 2023</a> · PDF trong <code>docs/2023.acl-long.369.pdf</code></li>
+        <li><code>model/model.py</code>, <code>model/entity_spans.py</code>, <code>model/data_process.py</code>, <code>model/evaluation.py</code></li>
+        <li><code>model/checkpoint/bert/demo_m5.txt</code>, <code>data/val_nyt.json</code>, <code>data/val_pubmed.json</code></li>
+      </ul>
+    </article>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,5 @@
+-r requirements.txt
+torch>=2.11,<3
+transformers>=5.22,<6
+scikit-learn>=1.7,<2
+numpy>=2,<3
