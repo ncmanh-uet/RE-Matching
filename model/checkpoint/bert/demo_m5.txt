@@ -1,0 +1,94 @@
+{
+  "checkpoint": "best_dev.pt",
+  "seed": 46,
+  "domains": {
+    "nyt": {
+      "sentence": [
+        "Mr",
+        ".",
+        "Weinberg",
+        "also",
+        "served",
+        "briefly",
+        "on",
+        "Goldman",
+        "'s",
+        "board",
+        "following",
+        "its",
+        "public",
+        "offering",
+        "in",
+        "1999",
+        "."
+      ],
+      "head": [
+        2,
+        3
+      ],
+      "tail": [
+        7,
+        8
+      ],
+      "candidates": [
+        "P108",
+        "P166",
+        "P272",
+        "P50",
+        "P749"
+      ],
+      "gold": "P108",
+      "prediction": "P108"
+    },
+    "pubmed": {
+      "sentence": [
+        "understanding",
+        "how",
+        "ubiquitin",
+        "e2",
+        "and",
+        "e3",
+        "ligases",
+        "contribute",
+        "to",
+        "controlling",
+        "mhc",
+        "ii",
+        "antigen",
+        "presentation",
+        "will",
+        "shed",
+        "light",
+        "on",
+        "the",
+        "critical",
+        "regulatory",
+        "controls",
+        "of",
+        "this",
+        "important",
+        "pathway",
+        "of",
+        "immunity",
+        "."
+      ],
+      "head": [
+        10,
+        11
+      ],
+      "tail": [
+        12,
+        14
+      ],
+      "candidates": [
+        "biological_process_involves_gene_product",
+        "classified_as",
+        "gene_found_in_organism",
+        "is_primary_anatomic_site_of_disease",
+        "occurs_in"
+      ],
+      "gold": "biological_process_involves_gene_product",
+      "prediction": "biological_process_involves_gene_product"
+    }
+  }
+}

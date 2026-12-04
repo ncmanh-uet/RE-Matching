@@ -95,6 +95,9 @@ relation descriptions. Regenerate the three notebooks and their ZIP bundle with
 [combined notebook](notebooks/kaggle_cross_domain.ipynb) is also available for
 running multiple jobs in a single session with the attached source bundle.
 
+The [cross-domain checkpoints](model/checkpoint/README.md) include the
+BERT Base and BioMedBERT weights selected on FewRel dev for seed 46.
+
 ### Wiki-ZSL notebooks for separate Kaggle sessions
 
 [m = 5](notebooks/kaggle_wikizsl_m5.ipynb),
