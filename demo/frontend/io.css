@@ -88,6 +88,11 @@ button[aria-pressed=true] .case-dot{background:var(--ok);border-color:var(--ok)}
   padding:5px 18px;border-bottom:1px solid var(--line);font-size:12px}
 #pipeline-context small{margin-right:6px;color:var(--ctx)}
 .scene{padding:10px 17px 8px 18px}
+#pipeline [data-reveal]{visibility:hidden;opacity:var(--reveal,0)}
+#pipeline [data-reveal].cue-visible{visibility:visible}
+.scene-prompt{display:none;position:absolute;inset:0;place-items:center;color:var(--muted);pointer-events:none}
+.scene.is-waiting .scene-prompt{display:grid}
+.scene.is-waiting > :not(.scene-prompt){visibility:hidden}
 .scene .math-table :is(td,th):not(:first-child){white-space:nowrap;overflow-wrap:normal;padding-inline:2px}
 .scene-footer{min-height:27px;padding:4px 18px;gap:10px}
 .scene-footer .legend{gap:10px}

@@ -82,7 +82,7 @@ function drawPipeline({focusId = "",keepScroll = false} = {}) {
   renderInspector(c,step,ranked);
   const scene = $("scene");
   const scroll = scene.scrollTop;
-  scene.innerHTML = render({
+  scene.innerHTML = '<p class="scene-prompt">Bấm Phát để xem bước này.</p>' + render({
     c,t:c.trace,label:state.relation,protos:state.study.bank[state.relation],
     tokenIndex:state.token,coordinate:state.coordinate,branch:state.branch,
     useProjection:state.profile.projection,alpha:state.profile.alpha,scores,ranked,
@@ -126,7 +126,7 @@ function openTrace(id, label, play = false) {
   state.relation = label || rank(item.published).ranked[0].label;
   const attention = item.published.trace.attention;
   state.token = attention.indexOf(Math.max(...attention));
-  player.go(label && !play ? 5 : 0,play ? 0 : 1);
+  player.go(label && !play ? 5 : 0);
   refresh();
   if (play) player.start("pipeline");
 }

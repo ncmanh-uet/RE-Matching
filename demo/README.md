@@ -18,7 +18,7 @@ Lệnh tạo môi trường riêng trong `demo/.venv`, cài dependencies nếu t
 ## Thao tác
 
 - **Thử nghiệm I/O**. Chọn hồ sơ NYT hoặc PubMed và bật các câu cần chấm. Tìm hoặc bỏ ứng viên, thay α và bật/tắt phép chiếu ngay trên màn hình I/O. Kết quả có bảng điểm, đồ thị các bộ ba và phân tích lỗi theo nhãn chuẩn. Các câu được chấm độc lập trong cùng lô.
-- **8 bước suy luận**. Mở từ thanh điều hướng, nút phát của từng câu hoặc một điểm trên bảng kết quả. Chọn bước ở cột trái, kéo scrubber, phát/dừng và đổi tốc độ ngay dưới canvas. Inspector cho chọn quan hệ, nhánh, WordPiece hoặc tọa độ tùy bước. Khay Input cho chuyển giữa các câu đã chấm.
+- **8 bước suy luận**. Mở từ thanh điều hướng, nút phát của từng câu hoặc một điểm trên bảng kết quả. Khi chọn bước, canvas chờ phát. Bấm **Phát** để lần lượt hiện dữ liệu và kết quả, hoặc kéo scrubber để xem đúng thời điểm. Dừng giữ nguyên các phần đã hiện. **Phát lại bước** hiện lại từng phần từ đầu. Inspector cho chọn quan hệ, nhánh, WordPiece hoặc tọa độ tùy bước. Khay Input cho chuyển giữa các câu đã chấm.
 
 Hai ca đầu đến từ `model/checkpoint/bert/demo_m5.txt` và sử dụng đúng tập năm ứng viên của mỗi miền. Ba ca bổ sung đến từ `data/val_nyt.json` và `data/val_pubmed.json`. Ca phép chiếu đổi nhãn xếp `P272` đầu khi bật chiếu và `P50` đầu khi tắt, với nhãn gốc `P749`. Phụ lục trong demo giải thích các công thức, phần sai khác giữa paper và repo, cùng nguồn trace.
 

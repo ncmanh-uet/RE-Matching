@@ -2,16 +2,26 @@ import {$} from "./core.js";
 
 export function createPlayer(sceneCount, onStep) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const seconds = 2.7;
-  let step = 0, phase = 1, playback = null, frame = 0, targets = [];
+  const seconds = 3.8;
+  let step = 0, phase = 0, playback = null, frame = 0, targets = [], cues = [];
 
   function sync() {
-    const progress = reduced.matches && playback ? 1 : phase;
+    const instant = reduced.matches;
     for (const {element,start,duration} of targets) {
-      const part = Math.max(0, Math.min(1, (progress-start)/duration));
+      const part = instant ? Number(phase > start) : Math.max(0, Math.min(1, (phase-start)/duration));
       element.style.setProperty("--progress", part);
       element.classList.toggle("revealed", part >= .55);
     }
+    for (const cue of cues) {
+      const {element,start,duration} = cue;
+      const opacity = instant ? Number(phase > start) : Math.max(0, Math.min(1, (phase-start)/duration));
+      if (opacity !== cue.opacity) {
+        cue.opacity = opacity;
+        element.style.setProperty("--reveal",opacity);
+        element.classList.toggle("cue-visible",opacity > 0);
+      }
+    }
+    $("scene").classList.toggle("is-waiting",phase === 0 && !playback);
     $("position").textContent = `${String(step+1).padStart(2,"0")} / ${String(sceneCount).padStart(2,"0")}`;
     $("scrub").value = step*100 + Math.round(phase*99);
     $("scrub").setAttribute("aria-valuetext", `Bước ${step+1} trong ${sceneCount}, ${Math.round(phase*100)}%`);
@@ -26,6 +36,10 @@ export function createPlayer(sceneCount, onStep) {
       const [start,duration] = element.dataset.phase.split(",").map(Number);
       return {element,start,duration};
     });
+    cues = [...$("pipeline").querySelectorAll("[data-reveal]")].map(element => {
+      const [start,duration = .14] = element.dataset.reveal.split(",").map(Number);
+      return {element,start,duration};
+    });
     sync();
   }
 
@@ -35,11 +49,11 @@ export function createPlayer(sceneCount, onStep) {
     sync();
   }
 
-  function go(index, progress = 1, force = false) {
+  function go(index, progress = 0) {
     const changed = index !== step;
     step = index;
     phase = progress;
-    if (changed || force) onStep(step);
+    if (changed) onStep(step);
     sync();
   }
 
