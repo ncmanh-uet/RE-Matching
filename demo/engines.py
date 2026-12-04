@@ -173,9 +173,15 @@ class Engine:
         return ((1 - 2 * self.alpha) * cosine[..., 0] + self.alpha * cosine[..., 1]
                 + self.alpha * cosine[..., 2])
 
-    def trace(self, case, candidates):
-        branches, [trace] = self.encode([case], capture=True)
-        cosines = self.cosines(branches, candidates)[0]
+    def trace_many(self, cases, candidates):
+        branches, traces = self.encode(cases, capture=True)
+        cosines = self.cosines(branches, candidates)
         scores = self.scores(cosines)
-        return dict(trace=trace, scores={label: dict(cosines=row.tolist(), score=float(score))
-                                       for label, row, score in zip(candidates, cosines, scores, strict=True)})
+        return [
+            dict(trace=trace, scores={label: dict(cosines=cosine.tolist(), score=float(score))
+                                     for label, cosine, score in zip(candidates, values, totals, strict=True)})
+            for trace, values, totals in zip(traces, cosines, scores, strict=True)
+        ]
+
+    def trace(self, case, candidates):
+        return self.trace_many([case], candidates)[0]

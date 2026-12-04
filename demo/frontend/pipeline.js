@@ -75,8 +75,9 @@ function tokenize({c, t, ranked}) {
     detail(`<span class="head">Head · [${c.head.join(", ")})</span>`, head, "head") +
     detail(`<span class="tail">Tail · [${c.tail.join(", ")})</span>`, tail, "tail") +
     heading("Quan hệ được chọn", `${ranked.length} ứng viên`) +
-    `<div class="winner-row"><div class="outcome ctx">${escape(relation(ranked[0].label))}</div><small class="mono">${escape(ranked[0].label)} · ${fixed(ranked[0].score)}</small></div>` +
-    (c.gold ? detail("Nhãn gốc", escape(optionLabel(c.gold))) : detail("Nguồn", "Câu tùy chỉnh"))
+    `<div class="winner-row"><div class="outcome ctx">${breakLabel(relation(ranked[0].label))}</div><small class="mono">${relation(ranked[0].label) !== ranked[0].label
+      ? `${escape(ranked[0].label)} · ` : ""}${fixed(ranked[0].score)}</small></div>` +
+    (c.gold ? detail("Nhãn chuẩn", breakLabel(optionLabel(c.gold))) : detail("Nguồn", "Câu tùy chỉnh"))
   );
 }
 

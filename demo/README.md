@@ -1,6 +1,6 @@
 # RE-Matching · Demo inference
 
-Demo Streamlit cho paper [RE-Matching của Zhao et al.](https://aclanthology.org/2023.acl-long.369/). Giao diện dùng component HTML/CSS/JS theo cấu trúc của `nsr_demo`, với Inter và JetBrains Mono đóng gói kèm giấy phép OFL.
+Demo Streamlit cho paper [RE-Matching của Zhao et al.](https://aclanthology.org/2023.acl-long.369/). Luồng thao tác theo [demo NSR](https://nsrdemo.streamlit.app/), với bàn thử I/O và trình xem pipeline dùng chung kết quả. Inter và JetBrains Mono được đóng gói kèm giấy phép OFL.
 
 ## Chạy
 
@@ -12,14 +12,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\demo\run.ps1 -WithModel
 
 Lệnh tạo môi trường riêng trong `demo/.venv`, cài dependencies nếu thiếu và mở Streamlit ở `http://127.0.0.1:8501`. Dùng `-Port` để đổi cổng hoặc `-Python <đường dẫn python.exe>` để dùng môi trường đã cài sẵn.
 
-- **Chạy checkpoint.** Mở **Sửa input**, sửa câu và hai span theo chỉ số token bắt đầu từ 0, rồi chọn **Chạy checkpoint**. Span dùng quy ước `[đầu, cuối)`. Mô hình nạp `model/checkpoint/bert/best_dev.pt`, `best_dev.zip` hoặc thư mục giải nén `best_dev/`. Có thể đặt `REMATCH_CHECKPOINT` đến bản khác của đúng checkpoint đó. Lần chạy đầu cần nạp và kiểm tra trọng số. Các vector mô tả cùng tokenizer đều có sẵn trong demo.
+- **Chạy checkpoint.** Trong tab **Thử nghiệm I/O**, sửa hoặc thêm câu, bấm hoặc kéo để đánh dấu HEAD và TAIL rồi chọn **Chạy suy luận**. Mô hình nạp `model/checkpoint/bert/best_dev.pt`, `best_dev.zip` hoặc thư mục giải nén `best_dev/`. Có thể đặt `REMATCH_CHECKPOINT` đến bản khác của đúng checkpoint đó. Lần chạy đầu cần nạp và kiểm tra trọng số. Các vector mô tả cùng tokenizer đều có sẵn trong demo.
 - **Phát trace offline.** Bỏ `-WithModel` để chỉ cài Streamlit và dùng năm ca đã ghi từ checkpoint. Tua, đổi tập ứng viên, thay α và bật/tắt phép chiếu vẫn hoạt động trên cosine thực của các ca này. Chạy một câu mới cần dependencies của chế độ checkpoint. Khi dependencies đã có, hai chế độ đều chạy offline.
 
 ## Thao tác
 
-Chọn ca ở thanh trên. Chọn bước trên timeline, kéo scrubber, hoặc dùng **Phát**, **Dừng**, **Phát lại bước** và tốc độ phát. Trong các cảnh SBERT, cosine và cộng điểm, chọn quan hệ hoặc nhánh để xem số liệu tương ứng. Cảnh gom cho chọn WordPiece và tọa độ hidden state. Trên bảng xếp hạng, bấm một quan hệ để mở ba cosine của quan hệ đó.
+- **Thử nghiệm I/O**. Chọn hồ sơ NYT hoặc PubMed và bật các câu cần chấm. Tìm hoặc bỏ ứng viên, thay α và bật/tắt phép chiếu ngay trên màn hình I/O. Kết quả có bảng điểm, đồ thị các bộ ba và phân tích lỗi theo nhãn chuẩn. Các câu được chấm độc lập trong cùng lô.
+- **8 bước suy luận**. Mở từ thanh điều hướng, nút phát của từng câu hoặc một điểm trên bảng kết quả. Chọn bước ở cột trái, kéo scrubber, phát/dừng và đổi tốc độ ngay dưới canvas. Inspector cho chọn quan hệ, nhánh, WordPiece hoặc tọa độ tùy bước. Khay Input cho chuyển giữa các câu đã chấm.
 
 Hai ca đầu đến từ `model/checkpoint/bert/demo_m5.txt` và sử dụng đúng tập năm ứng viên của mỗi miền. Ba ca bổ sung đến từ `data/val_nyt.json` và `data/val_pubmed.json`. Ca phép chiếu đổi nhãn xếp `P272` đầu khi bật chiếu và `P50` đầu khi tắt, với nhãn gốc `P749`. Phụ lục trong demo giải thích các công thức, phần sai khác giữa paper và repo, cùng nguồn trace.
+
+## Cấu trúc code
+
+`app.py` là Streamlit host và giữ trạng thái phản hồi. `core.py` kiểm tra câu và span; `studio.py` điều phối replay hoặc checkpoint; `engines.py` lấy tensor và điểm từ mô hình. Trong `frontend/`, `studio.js` điều phối hai màn hình và đóng vai trò cầu nối Streamlit, `io.js` xử lý bàn thử, `pipeline.js` định nghĩa các cảnh, còn `motion.js` xử lý timeline. Main file path trên Streamlit Community Cloud là `demo/app.py`.
 
 ## Tái tạo dữ liệu demo
 

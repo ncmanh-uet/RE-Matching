@@ -5,37 +5,103 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>RE-Matching · Inference</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./io.css">
+  <script type="module" src="./studio.js"></script>
 </head>
 <body>
   <main id="studio" aria-busy="true">
     <header class="toolbar">
-      <div class="identity"><span class="mark" aria-hidden="true">⊞</span><strong>RE-Matching</strong><span class="muted checkpoint">BERT · seed 46</span></div>
-      <label class="sr-only" for="case">Ca nghiên cứu</label><select id="case"></select>
-      <button id="edit" type="button">Sửa input</button>
-      <button id="settings" type="button">Ứng viên &amp; trọng số</button>
+      <div class="identity"><strong>RE-Matching</strong><span class="muted checkpoint">BERT · seed 46</span></div>
+      <label class="sr-only" for="case">Hồ sơ nghiên cứu</label><select id="case"></select>
+      <div class="segmented" role="group" aria-label="Chế độ giao diện">
+        <button type="button" data-view="io" aria-pressed="true">Thử nghiệm I/O</button>
+        <button type="button" data-view="pipeline" aria-pressed="false">8 bước suy luận</button>
+      </div>
       <div class="spacer"></div>
       <output id="mode" role="status">Đang tải…</output>
-      <button id="appendix" type="button">Phụ lục ↗</button>
+      <button id="export" type="button" title="Tải kết quả JSON">↓ JSON</button>
+      <button id="fullscreen" type="button" aria-label="Toàn màn hình" title="Toàn màn hình">⛶</button>
     </header>
+    <section id="io" aria-label="Thử nghiệm I/O">
+      <section class="work-band">
+        <header class="band-header">
+          <h2>Câu đầu vào</h2>
+          <div id="case-tabs" class="case-tabs" role="group" aria-label="Các câu trong hồ sơ"></div>
+          <button id="add-sentence" type="button" aria-label="Thêm câu">＋</button>
+          <div class="spacer"></div>
+          <div class="segmented" role="group" aria-label="Thực thể đang đánh dấu">
+            <button type="button" class="head" data-brush="head" aria-pressed="true">HEAD</button>
+            <button type="button" class="tail" data-brush="tail" aria-pressed="false">TAIL</button>
+          </div>
+          <label for="gold" class="gold-label">Nhãn chuẩn</label><select id="gold"></select>
+          <button id="toggle-editor" type="button" aria-expanded="false">Sửa câu</button>
+          <button id="reset-input" type="button" title="Khôi phục câu mẫu hoặc xóa đánh dấu" aria-label="Khôi phục input">↺</button>
+        </header>
+        <form id="raw-editor" hidden>
+          <label for="sentence" class="sr-only">Câu đầu vào</label>
+          <textarea id="sentence" rows="2" maxlength="6000" placeholder="Nhập câu, sau đó chọn head và tail."></textarea>
+          <button type="submit">Áp dụng câu</button>
+        </form>
+        <div id="tagger" aria-label="Bấm hoặc kéo trên token để đánh dấu thực thể"></div>
+        <footer id="input-meta" class="band-note"></footer>
+      </section>
+      <section class="work-band candidates-band">
+        <header class="band-header">
+          <h2>Quan hệ ứng viên</h2><span id="candidate-count" class="muted mono"></span>
+          <button id="toggle-picker" type="button" aria-expanded="false">＋ Thêm</button>
+          <div class="spacer"></div>
+          <label class="check"><input id="projection" type="checkbox" checked> Phép chiếu</label>
+          <label for="alpha">α <output id="alpha-value"></output></label>
+          <input id="alpha" type="range" min="0" max="50" value="33" aria-label="Trọng số head và tail">
+        </header>
+        <div class="candidate-run">
+          <div id="candidate-list"></div>
+          <div class="run-actions">
+            <button id="run-pipeline" type="button">8 bước ▶</button>
+            <button id="run" class="primary" type="button">▶ Chạy suy luận</button>
+          </div>
+        </div>
+        <div id="picker" hidden>
+          <label for="candidate-search" class="sr-only">Tìm quan hệ</label>
+          <input id="candidate-search" type="search" placeholder="Tìm tên hoặc mã quan hệ…">
+          <div id="candidate-options"></div>
+        </div>
+        <output id="run-status" class="band-note" role="status"></output>
+      </section>
+      <section class="work-band output-band">
+        <header class="band-header">
+          <h2>Kết quả dự đoán</h2><output id="output-meta" class="muted"></output>
+          <div class="spacer"></div>
+          <div class="segmented" role="group" aria-label="Cách xem kết quả">
+            <button type="button" data-output="scores" aria-pressed="true">Bảng điểm</button>
+            <button type="button" data-output="graph" aria-pressed="false">Đồ thị</button>
+            <button type="button" data-output="errors" aria-pressed="false">Phân tích lỗi</button>
+          </div>
+          <div class="segmented" role="group" aria-label="Phạm vi hiển thị">
+            <button type="button" data-scope="all" aria-pressed="true">Cả hồ sơ</button>
+            <button type="button" data-scope="one" aria-pressed="false">Câu đang chọn</button>
+          </div>
+        </header>
+        <div id="output-results" tabindex="0" aria-label="Kết quả suy luận"></div>
+      </section>
+    </section>
+    <section id="pipeline" aria-label="Pipeline RE-Matching" hidden>
+      <nav id="steps" aria-label="Các bước inference"></nav>
     <section id="canvas" aria-labelledby="scene-title">
       <header class="scene-header">
         <div><h1 id="scene-title"></h1><p id="scene-caption"></p></div>
-        <div id="inspectors" class="inspectors"></div>
+        <button id="replay" type="button" title="Diễn lại bước hiện tại">↻ Phát lại bước</button>
       </header>
+      <div id="pipeline-context"></div>
       <div id="scene" class="scene" tabindex="0" aria-label="Canvas inference"></div>
       <footer class="scene-footer">
         <span id="scene-ref"></span>
         <div class="legend"><span class="head">Head</span><span class="tail">Tail</span><span class="ctx">Context</span><span class="common">Thành phần chung</span></div>
       </footer>
-    </section>
-    <section class="transport" aria-label="Điều khiển pipeline">
-      <nav id="steps" aria-label="Các bước inference"></nav>
-      <div class="playback">
+      <div class="playback" aria-label="Điều khiển pipeline">
         <button id="previous" type="button" title="Bước trước" aria-label="Bước trước">←</button>
         <button id="play" type="button">▶ Phát</button>
         <button id="next" type="button" title="Bước sau" aria-label="Bước sau">→</button>
-        <button id="replay" type="button" title="Diễn lại bước hiện tại">↻ Phát lại bước</button>
         <span id="position" class="mono"></span>
         <label for="scrub" class="sr-only">Vị trí trong pipeline</label>
         <input id="scrub" type="range" min="0" max="799" value="0">
@@ -43,34 +109,18 @@
         <select id="speed"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
       </div>
     </section>
+      <aside class="pipeline-inspector" aria-label="Chi tiết đối tượng đang soi">
+        <h2>Đang xem</h2>
+        <div id="inspectors" class="inspectors"></div>
+        <div id="inspector-summary"></div>
+        <button id="appendix" type="button">Công thức &amp; chi tiết ↗</button>
+      </aside>
+      <section class="input-shelf" aria-label="Dữ liệu đầu vào">
+        <h2>Input</h2>
+        <div id="shelf-cards"></div>
+      </section>
+    </section>
   </main>
-
-  <dialog id="edit-dialog" aria-labelledby="edit-title">
-    <form id="edit-form">
-      <header class="dialog-header"><h2 id="edit-title">Sửa input</h2><button type="button" data-close aria-label="Đóng">×</button></header>
-      <label for="sentence">Câu · mỗi token cách nhau bằng dấu cách</label>
-      <textarea id="sentence" rows="3" maxlength="6000" required></textarea>
-      <div class="span-fields">
-        <fieldset class="head"><legend>Head [đầu, cuối)</legend><input id="h0" aria-label="Head đầu" type="number" min="0" required><input id="h1" aria-label="Head cuối" type="number" min="1" required></fieldset>
-        <fieldset class="tail"><legend>Tail [đầu, cuối)</legend><input id="t0" aria-label="Tail đầu" type="number" min="0" required><input id="t1" aria-label="Tail cuối" type="number" min="1" required></fieldset>
-      </div>
-      <div id="edit-preview" class="token-strip edit-preview" aria-label="Chỉ số token"></div>
-      <footer class="dialog-footer"><output id="edit-status" role="status"></output><div class="dialog-actions"><button id="restore-input" type="button">Khôi phục câu mẫu</button><button class="primary" id="submit-edit" type="submit">Chạy checkpoint</button></div></footer>
-    </form>
-  </dialog>
-
-  <dialog id="settings-dialog" aria-labelledby="settings-title">
-    <header class="dialog-header"><h2 id="settings-title">Ứng viên &amp; trọng số</h2><button type="button" data-close aria-label="Đóng">×</button></header>
-    <div class="settings-controls">
-      <label class="check"><input type="checkbox" id="projection" checked> Dùng phép chiếu</label>
-      <label for="alpha">α <output id="alpha-value" class="mono"></output></label>
-      <input id="alpha" type="range" min="0" max="50" value="33" aria-label="Trọng số head và tail">
-      <button id="reset" type="button">Khôi phục cấu hình ca</button>
-    </div>
-    <p class="muted">Chọn nhãn tham gia argmax. Các thay đổi áp dụng ngay.</p>
-    <div id="candidate-options" class="candidates"></div>
-    <output id="settings-status" class="muted" role="status"></output>
-  </dialog>
 
   <dialog id="appendix-dialog" aria-labelledby="appendix-title">
     <header class="dialog-header"><h2 id="appendix-title">Phụ lục kỹ thuật</h2><button type="button" data-close aria-label="Đóng">×</button></header>
