@@ -54,6 +54,22 @@ CLI and saves its JSONL, checkpoints, terminal logs and CSV summaries under
 `/kaggle/working/fewrel_m15_error_analysis_cli`. Set `REPO_REF` to a commit with
 the CLI when using a specific checkout on Kaggle.
 
+### Re-TACRED (39 positive relations)
+
+Use the standalone Kaggle notebooks for [m=5](notebooks/kaggle_retacred_m5.ipynb),
+[m=10](notebooks/kaggle_retacred_m10.ipynb), or [m=15](notebooks/kaggle_retacred_m15.ipynb).
+Enable GPU and Internet before running. Each notebook downloads the pinned
+KnowPrompt release, removes `no_relation` from all three source files, then
+partitions the combined positive pool by relation. Train/dev/test class counts
+are 29/5/5, 24/5/10, and 19/5/15, respectively. For the same split seed
+(40–44), dev is fixed and the test sets are nested across m.
+
+Each run starts from BERT Base and reserves the test examples for the final
+evaluation after selecting the highest-F1 dev checkpoint. Per-run metrics, logs
+and best checkpoints are saved under `/kaggle/working/retacred_m*/full/`.
+Use `SMOKE_STEPS = 1` for a one-update run in a separate output directory.
+Regenerate the bundled notebook code with `python notebooks/build_kaggle_retacred.py`.
+
 ### FewRel → NYT / PubMed
 
 The cross-domain benchmark uses the 80 FewRel `train_wiki` + `val_wiki`
