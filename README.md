@@ -66,7 +66,9 @@ are 29/5/5, 24/5/10, and 19/5/15, respectively. For the same split seed
 
 Each run starts from BERT Base and reserves the test examples for the final
 evaluation after selecting the highest-F1 dev checkpoint. Per-run metrics, logs
-and best checkpoints are saved under `/kaggle/working/retacred_m*/full/`.
+and best checkpoints are saved under `/kaggle/working/retacred_m*/full_b32_eval16/`
+with the default training and evaluation batch sizes of 32 and 16.
+Changing either batch size uses a separate results directory.
 Use `SMOKE_STEPS = 1` for a one-update run in a separate output directory.
 Regenerate the bundled notebook code with `python notebooks/build_kaggle_retacred.py`.
 

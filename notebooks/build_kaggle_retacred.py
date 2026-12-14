@@ -42,6 +42,7 @@ def notebook(m, bundle):
         - Mỗi split có **{39 - 5 - m} train / 5 dev / {m} test**. Các tập nhãn rời nhau.
         - Mặc định chạy năm split (40–44), train 5 epoch với seed train 42.
         - Mỗi lượt fine-tune từ BERT Base. Chọn checkpoint theo F1 dev, sau đó chấm test bằng checkpoint đó.
+        - Batch train mặc định 32, batch đánh giá 16 để giảm VRAM trên Kaggle. Các cấu hình batch được lưu riêng.
         - `SMOKE_STEPS = 1` dùng để thử đường chạy. Kết quả smoke nằm ở thư mục riêng.
         """, "overview", "markdown")
     config = cell(f"""
@@ -57,15 +58,17 @@ def notebook(m, bundle):
         SPLIT_SEEDS = (40, 41, 42, 43, 44)
         TRAIN_SEED = 42
         EPOCHS = 5
-        BATCH_SIZE = 128
-        EVAL_BATCH_SIZE = 32
+        BATCH_SIZE = 32
+        EVAL_BATCH_SIZE = 16
         SMOKE_STEPS = None
         WORK = Path("/kaggle/working").resolve()
         RAW_DIR = WORK / "retacred_knowprompt"
         SOURCE_DIR = WORK / f"retacred_source_m{{M}}"
-        OUTPUT = WORK / f"retacred_m{{M}}" / ("full" if SMOKE_STEPS is None else f"smoke_{{SMOKE_STEPS}}")
+        RUN_MODE = "full" if SMOKE_STEPS is None else f"smoke_{{SMOKE_STEPS}}"
+        OUTPUT = WORK / f"retacred_m{{M}}" / f"{{RUN_MODE}}_b{{BATCH_SIZE}}_eval{{EVAL_BATCH_SIZE}}"
 
         assert tuple(SPLIT_SEEDS) and len(set(SPLIT_SEEDS)) == len(SPLIT_SEEDS)
+        assert BATCH_SIZE > 0 and EVAL_BATCH_SIZE > 0
         assert sys.version_info >= (3, 12)
         """, "configuration")
     packed = "\n".join(f'    "{line}"' for line in wrap(bundle, 100))
@@ -126,6 +129,7 @@ def notebook(m, bundle):
             ]
             if SMOKE_STEPS is not None:
                 options += ["--max_steps", str(SMOKE_STEPS)]
+            out_of_memory = False
             with (run_dir / "train.log").open("w", encoding="utf-8") as log, subprocess.Popen(
                 [sys.executable, "-u", str(SOURCE_DIR / "model" / "train.py"), *options],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
@@ -133,7 +137,13 @@ def notebook(m, bundle):
                 for message in process.stdout:
                     log.write(message)
                     print(message, end="")
+                    out_of_memory |= "CUDA out of memory" in message
                 if process.wait():
+                    if out_of_memory:
+                        raise RuntimeError(
+                            f"Split {seed} hết VRAM. Giảm BATCH_SIZE hoặc EVAL_BATCH_SIZE trong cell cấu hình "
+                            f"rồi chạy lại. Xem {run_dir / 'train.log'}."
+                        )
                     raise RuntimeError(f"Split {seed} thất bại. Xem {run_dir / 'train.log'}.")
 
         def export():
